@@ -1,0 +1,52 @@
+name: APK de Feishin
+
+on:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: jeffvli/feishin
+          ref: v1.17.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Compilar la version web
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+        run: |
+          npx -y pnpm@11.5.2 install --frozen-lockfile --ignore-scripts
+          npx -y pnpm@11.5.2 run build:web
+
+      - name: Crear el proyecto Android
+        run: |
+          mkdir ../apk
+          cp -r out/web ../apk/www
+          sed 's/\${[A-Z0-9_]*}//g' settings.js.template > ../apk/www/settings.js
+          echo 'window.ANALYTICS_DISABLED = "true";' >> ../apk/www/settings.js
+          cd ../apk
+          npm init -y
+          npm install @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8
+          echo '{"appId":"org.feishin.personal","appName":"Feishin","webDir":"www","server":{"androidScheme":"http","cleartext":true}}' > capacitor.config.json
+          npx cap add android
+
+      - name: Compilar el APK
+        run: |
+          cd ../apk/android
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/feishin.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: feishin-apk
+          path: feishin.apk
